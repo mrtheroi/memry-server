@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **OAuth foundation, off by default.** Laravel Passport is installed next to Sanctum, with its tables and its own user model and guards, behind `MEMRY_OAUTH_ENABLED` (default `false`). While it is off, no OAuth route or guard exists and no Passport keys are needed; CLI tokens, dashboard sessions and self-hosted installs work as before. It is not usable yet: the sign-in pages and the MCP endpoint support come in later changes. The new migrations only create empty `oauth_*` tables.
+
 ---
 
 ## [0.20.0] - 2026-10-15
