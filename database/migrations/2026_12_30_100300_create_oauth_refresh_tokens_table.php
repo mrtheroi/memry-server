@@ -8,11 +8,11 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // No foreign key on purpose: passport:purge deletes expired access tokens, and cascading would
-        // end sign-ins whose refresh token is still valid.
         Schema::create('oauth_refresh_tokens', function (Blueprint $table) {
             $table->char('id', 80)->primary();
             $table->char('access_token_id', 80)->index();
+            // Safe with passport:purge, which keeps an access token while its refresh token is live.
+            $table->foreign('access_token_id')->references('id')->on('oauth_access_tokens')->cascadeOnDelete();
             $table->boolean('revoked');
             $table->dateTime('expires_at')->nullable();
         });

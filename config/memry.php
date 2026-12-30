@@ -30,7 +30,7 @@ return [
     */
 
     'oauth' => [
-        'enabled' => (bool) env('MEMRY_OAUTH_ENABLED', false),
+        'enabled' => filter_var(env('MEMRY_OAUTH_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
 ];

@@ -14,10 +14,12 @@ class OAuthServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        // Package providers boot after every register(), so this decides whether Passport adds its routes.
-        Passport::$registersRoutes = config('memry.oauth.enabled');
+        $enabled = (bool) config('memry.oauth.enabled');
 
-        if (! config('memry.oauth.enabled')) {
+        // Package providers boot after every register(), so this decides whether Passport adds its routes.
+        Passport::$registersRoutes = $enabled;
+
+        if (! $enabled) {
             return;
         }
 

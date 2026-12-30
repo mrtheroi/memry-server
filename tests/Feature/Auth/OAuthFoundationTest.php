@@ -2,6 +2,7 @@
 
 use App\Models\OAuthUser;
 use App\Models\User;
+use App\Providers\OAuthServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -12,9 +13,9 @@ use Laravel\Passport\Passport;
 uses(RefreshDatabase::class);
 
 // Providers read the flag while the application boots, so it has to boot again with it on.
-function bootWithOAuth(): void
+function bootWithOAuth(string $flag = 'true'): void
 {
-    $_SERVER['MEMRY_OAUTH_ENABLED'] = 'true';
+    $_SERVER['MEMRY_OAUTH_ENABLED'] = $flag;
     test()->refreshApplication();
     test()->refreshDatabase();
 }
@@ -57,7 +58,7 @@ test('with OAuth on, Passport signs users in through its own guards and leaves t
     }
 });
 
-test('OAuth access lasts an hour, its renewal 30 days, and only the browser flow is offered', function () {
+test('OAuth access lasts an hour, its renewal 30 days, without device, password or implicit grants', function () {
     bootWithOAuth();
 
     $now = now();
@@ -69,7 +70,7 @@ test('OAuth access lasts an hour, its renewal 30 days, and only the browser flow
         ->and(Passport::$implicitGrantEnabled)->toBeFalse();
 });
 
-test('deleting a user deletes their OAuth access tokens and codes, and nobody else\'s', function () {
+test('deleting a user deletes their OAuth tokens and codes, and nobody else\'s', function () {
     [$ana, $bob] = User::factory()->count(2)->create();
     $clientId = (string) Str::uuid();
     DB::table('oauth_clients')->insert(['id' => $clientId, 'name' => 'Claude', 'redirect_uris' => '[]', 'grant_types' => '[]', 'revoked' => false]);
@@ -80,8 +81,45 @@ test('deleting a user deletes their OAuth access tokens and codes, and nobody el
         }
     }
 
+    foreach ([$ana, $bob] as $user) {
+        DB::table('oauth_refresh_tokens')->insert(['id' => "refresh-{$user->id}", 'access_token_id' => "oauth_access_tokens-{$user->id}", 'revoked' => false]);
+    }
+
     $ana->delete();
 
     expect(DB::table('oauth_access_tokens')->pluck('user_id')->all())->toBe([$bob->id])
-        ->and(DB::table('oauth_auth_codes')->pluck('user_id')->all())->toBe([$bob->id]);
+        ->and(DB::table('oauth_auth_codes')->pluck('user_id')->all())->toBe([$bob->id])
+        ->and(DB::table('oauth_refresh_tokens')->pluck('id')->map(fn (string $id) => trim($id))->all())->toBe(["refresh-{$bob->id}"]);
+});
+
+test('words that mean off keep OAuth off', function (string $flag) {
+    bootWithOAuth($flag);
+
+    expect(config('memry.oauth.enabled'))->toBeFalse()->and(oauthRoutes())->toBe([]);
+})->with(['off', 'no', '0', '']);
+
+test('a config cached before the flag existed keeps OAuth off', function () {
+    config(['memry' => ['tokens' => ['idle_days' => 30]]]);
+
+    (new OAuthServiceProvider(app()))->register();
+
+    expect(Passport::$registersRoutes)->toBeFalse();
+});
+
+test('a bad bearer token gets a 401 from the MCP server without Passport keys', function (string $token) {
+    $this->withToken($token)->postJson('/mcp/memory', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertUnauthorized();
+})->with(['1|unknown', 'aaaa.bbbb.cccc']);
+
+test('turning OAuth on leaves CLI tokens and dashboard sessions working', function () {
+    bootWithOAuth();
+    $user = User::factory()->create();
+
+    $this->withToken($user->createToken('cli')->plainTextToken)
+        ->postJson('/mcp/memory', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+        ->assertOk();
+
+    $this->flushHeaders();
+    app('auth')->forgetGuards();
+
+    $this->actingAs($user, 'web')->getJson('/api/me')->assertOk();
 });
