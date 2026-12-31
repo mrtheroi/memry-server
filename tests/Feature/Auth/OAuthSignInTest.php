@@ -192,11 +192,17 @@ test('cancelling gives the app nothing', function () {
 });
 
 test('the user can switch to another account without leaving the dashboard', function () {
+    config(['sanctum.stateful' => ['app.memry.test']]);
     $dashboardUser = User::factory()->create();
     Auth::guard('web')->login($dashboardUser);
     $page = openConsent(User::factory()->create(['email' => 'work@example.com']));
 
+    // The dashboard shares the session, so its requests must not change where the switch returns to.
+    $this->get('/api/me', ['Origin' => 'https://app.memry.test', 'Accept' => 'application/json'])->assertOk();
+
     $authorize = submitForm($page, 'Use another account')->assertRedirect()->headers->get('Location');
+    expect(Request::create($authorize)->getPathInfo())->toBe('/oauth/authorize')
+        ->and(Request::create($authorize)->query('state'))->toBe('client-state');
     $this->get($authorize)->assertRedirect('/oauth/login');
     expect(Auth::guard('web')->id())->toBe($dashboardUser->id);
 
@@ -216,6 +222,7 @@ test('the consent page never names a site the access does not go to', function (
     'user info' => ['https://claude.ai@evil.test/cb', 'https://claude.ai@evil.test/cb'],
     'app scheme' => ['myapp://claude.ai/cb', 'myapp://claude.ai/cb'],
     'app scheme on localhost' => ['cursor://localhost/cb', 'cursor://localhost/cb'],
+    'text that reads backwards' => ["https://\u{202E}ia.edualc@evil.test/cb", 'https://%E2%80%AEia.edualc@evil.test/cb'],
     'no slashes' => ['https:evil.test/cb', 'https:evil.test/cb'],
     'host that starts like this computer' => ['http://127.0.0.1.evil.test/cb', '127.0.0.1.evil.test'],
     'port' => ['https://claude.ai:8443/cb', 'claude.ai:8443'],

@@ -14,7 +14,8 @@ class AccessDestination
     public static function describe(string $redirectUri): string
     {
         if (preg_match('~^https?://(?<host>[a-z0-9.-]+|\[[0-9a-f:.]+\])(?<port>:\d+)?(?:[/?#]|$)~iD', $redirectUri, $match) !== 1) {
-            return $redirectUri;
+            // Encoded, so invisible or right-to-left characters cannot rearrange what the user reads.
+            return preg_replace_callback('/[^\x21-\x7e]/', fn (array $match) => rawurlencode($match[0]), $redirectUri);
         }
 
         $address = $match['host'].($match['port'] ?? '');

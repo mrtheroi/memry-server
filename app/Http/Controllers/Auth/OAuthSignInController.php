@@ -71,6 +71,6 @@ class OAuthSignInController extends Controller
     {
         Auth::guard('oauth-web')->logoutCurrentDevice();
 
-        return redirect()->to($request->session()->previousUrl() ?? route('oauth.login'));
+        return redirect()->route('passport.authorizations.authorize', $request->query());
     }
 }

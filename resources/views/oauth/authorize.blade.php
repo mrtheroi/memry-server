@@ -1,6 +1,6 @@
 <x-oauth-page title="Allow access to your memry?">
     {{-- Any app can register under any name, so the destination is shown next to it. --}}
-    <p>An app that calls itself <strong>{{ $client->name }}</strong> wants to connect to the memry account <strong>{{ $user->email }}</strong>.</p>
+    <p>An app that calls itself <strong><bdi>{{ $client->name }}</bdi></strong> wants to connect to the memry account <strong>{{ $user->email }}</strong>.</p>
     <p>It will be able to:</p>
     <ul>
         {{-- Every scope, not only the requested ones: an app may ask for none or for "*". --}}
@@ -20,7 +20,7 @@
         <input type="hidden" name="auth_token" value="{{ $authToken }}">
         <button class="secondary" type="submit">Cancel</button>
     </form>
-    <form method="POST" action="{{ route('oauth.login.switch') }}">
+    <form method="POST" action="{{ route('oauth.login.switch', $request->query()) }}">
         @csrf
         <button class="link" type="submit">Use another account</button>
     </form>
