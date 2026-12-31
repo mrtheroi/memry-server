@@ -3,6 +3,7 @@
 use App\Mail\LoginCodeMail;
 use App\Models\OAuthUser;
 use App\Models\User;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -92,6 +93,8 @@ test('a valid code signs the user in, creates the account and returns to the app
         ->and(Auth::guard('web')->check())->toBeFalse()
         ->and(session()->getId())->not->toBe($sessionBefore)
         ->and($user->tokens()->count())->toBe(0);
+
+    $this->get('/oauth/login/code')->assertRedirect('/oauth/login');
 });
 
 test('a wrong or malformed code says so and signs nobody in', function (?string $code) {
@@ -142,21 +145,26 @@ test('the consent page shows which app, which account and where the access goes'
         ->assertSee($destination);
 })->with([
     'website' => [CLAUDE_CALLBACK, 'claude.ai'],
-    'local app' => ['http://127.0.0.1:3118/callback', 'an app on this computer (127.0.0.1)'],
+    'local app' => ['http://127.0.0.1:3118/callback', 'an app on this computer (127.0.0.1:3118)'],
 ]);
 
-function consentToken(TestResponse $page): string
+/** Submits a form exactly as the page renders it: tests skip the CSRF check, so a missing field would go unnoticed. */
+function submitForm(TestResponse $page, string $button, array $typed = []): TestResponse
 {
-    preg_match('/name="auth_token" value="([^"]+)"/', $page->getContent(), $match);
+    $document = HTMLDocument::createFromString($page->getContent(), LIBXML_NOERROR);
+    $form = collect($document->querySelectorAll('form'))->sole(fn ($form) => trim($form->querySelector('button')->textContent) === $button);
+    $fields = collect($form->querySelectorAll('input[type=hidden]'))->mapWithKeys(fn ($input) => [$input->getAttribute('name') => $input->getAttribute('value')]);
 
-    return $match[1];
+    expect($form->getAttribute('method'))->toBe('POST')->and($fields['_token'] ?? null)->toBe(session()->token());
+
+    return test()->post($form->getAttribute('action'), [...$fields->all(), ...$typed]);
 }
 
 test('allowing access gives the app a token of the signed-in user', function () {
     [$user] = User::factory()->count(2)->create();
     $page = openConsent($user);
 
-    $location = $this->post('/oauth/authorize', ['auth_token' => consentToken($page)])->assertRedirect()->headers->get('Location');
+    $location = submitForm($page, 'Allow access')->assertRedirect()->headers->get('Location');
 
     expect($location)->toStartWith(CLAUDE_CALLBACK.'?');
     $answer = Request::create($location);
@@ -176,22 +184,61 @@ test('allowing access gives the app a token of the signed-in user', function () 
 test('cancelling gives the app nothing', function () {
     $page = openConsent(User::factory()->create());
 
-    $location = $this->delete('/oauth/authorize', ['auth_token' => consentToken($page)])->assertRedirect()->headers->get('Location');
+    $location = submitForm($page, 'Cancel')->assertRedirect()->headers->get('Location');
 
     expect($location)->toStartWith(CLAUDE_CALLBACK.'?')
         ->and(Request::create($location)->query('error'))->toBe('access_denied')
         ->and(DB::table('oauth_auth_codes')->count())->toBe(0);
 });
 
-test('the consent page lets the user switch to another account', function () {
-    $page = openConsent(User::factory()->create(['email' => 'work@example.com']))->assertSee('Use another account');
-    preg_match('/href="([^"]+)">Use another account/', $page->getContent(), $match);
+test('the user can switch to another account without leaving the dashboard', function () {
+    $dashboardUser = User::factory()->create();
+    Auth::guard('web')->login($dashboardUser);
+    $page = openConsent(User::factory()->create(['email' => 'work@example.com']));
 
-    $this->get(html_entity_decode($match[1]))->assertRedirect('/oauth/login');
-    $code = requestOAuthCode('home@example.com');
-    $location = $this->post('/oauth/login/code', ['code' => $code])->assertRedirect()->headers->get('Location');
+    $authorize = submitForm($page, 'Use another account')->assertRedirect()->headers->get('Location');
+    $this->get($authorize)->assertRedirect('/oauth/login');
+    expect(Auth::guard('web')->id())->toBe($dashboardUser->id);
+
+    submitForm($this->get('/oauth/login'), 'Send code', ['email' => 'home@example.com']);
+    $code = Mail::sent(LoginCodeMail::class)->last()->code;
+    $location = submitForm($this->get('/oauth/login/code'), 'Sign in', ['code' => $code])->assertRedirect()->headers->get('Location');
 
     $this->get($location)->assertOk()->assertSee('home@example.com')->assertDontSee('work@example.com');
+});
+
+test('the consent page never names a site the access does not go to', function (string $redirectUri, string $destination) {
+    $page = openConsent(User::factory()->create(), 'App', $redirectUri)->assertOk();
+
+    expect(HTMLDocument::createFromString($page->getContent(), LIBXML_NOERROR)->querySelector('#destination')->textContent)->toBe($destination);
+})->with([
+    'backslash before the real-looking host' => ['https://evil.test\\@claude.ai/cb', 'https://evil.test\\@claude.ai/cb'],
+    'user info' => ['https://claude.ai@evil.test/cb', 'https://claude.ai@evil.test/cb'],
+    'app scheme' => ['myapp://claude.ai/cb', 'myapp://claude.ai/cb'],
+    'app scheme on localhost' => ['cursor://localhost/cb', 'cursor://localhost/cb'],
+    'no slashes' => ['https:evil.test/cb', 'https:evil.test/cb'],
+    'host that starts like this computer' => ['http://127.0.0.1.evil.test/cb', '127.0.0.1.evil.test'],
+    'port' => ['https://claude.ai:8443/cb', 'claude.ai:8443'],
+    'IPv6 loopback' => ['http://[::1]:3118/cb', 'an app on this computer ([::1]:3118)'],
+]);
+
+test('the consent page shows the requested address of an app that registered several', function () {
+    $url = authorizeUrl();
+    DB::table('oauth_clients')->update(['redirect_uris' => json_encode(['https://first.test/cb', CLAUDE_CALLBACK])]);
+
+    $this->actingAs(OAuthUser::find(User::factory()->create()->id), 'oauth-web')->get($url)->assertOk()->assertSee('claude.ai')->assertDontSee('first.test');
+});
+
+test('the consent page lists the access even when the app names no scope', function (string $scope) {
+    $url = str_replace('scope=mcp%3Ause', "scope={$scope}", authorizeUrl());
+
+    $this->actingAs(OAuthUser::find(User::factory()->create()->id), 'oauth-web')->get($url)->assertOk()->assertSee('Search, read and save your memories');
+})->with(['', '*']);
+
+test('answering a consent page after the session ended asks to sign in, and only OAuth pages do', function () {
+    $this->post('/oauth/authorize', ['auth_token' => 'x'])->assertRedirect('/oauth/login');
+
+    expect($this->get('/api/me')->headers->get('Location'))->toBeNull();
 });
 
 test('the OAuth pages cannot be framed by another site', function (string $page) {

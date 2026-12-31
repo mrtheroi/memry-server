@@ -10,4 +10,5 @@ Route::middleware([ProtectOAuthPages::class, 'web'])->prefix('oauth/login')->nam
     Route::post('/', [OAuthSignInController::class, 'sendCode'])->middleware('throttle:auth-code')->name('.send');
     Route::get('/code', [OAuthSignInController::class, 'askForCode'])->name('.code');
     Route::post('/code', [OAuthSignInController::class, 'signIn'])->middleware('throttle:auth-token')->name('.verify');
+    Route::post('/switch', [OAuthSignInController::class, 'switchAccount'])->name('.switch');
 });

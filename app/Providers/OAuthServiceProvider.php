@@ -6,6 +6,7 @@ use App\Http\Middleware\ProtectOAuthPages;
 use App\Models\OAuthUser;
 use Carbon\CarbonInterval;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Mcp\Server\Registrar;
@@ -53,6 +54,8 @@ class OAuthServiceProvider extends ServiceProvider
         Passport::authorizationView('oauth.authorize');
 
         // Only the OAuth pages have somewhere to sign in; every other route keeps its own answer.
-        AuthenticationException::redirectUsing(fn (Request $request) => $request->is('oauth/*') ? route('oauth.login') : null);
+        $signInPage = fn (Request $request) => $request->is('oauth/*') ? route('oauth.login') : route('login');
+        AuthenticationException::redirectUsing($signInPage);
+        Authenticate::redirectUsing($signInPage);
     }
 }

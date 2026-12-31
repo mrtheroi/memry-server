@@ -20,6 +20,7 @@
         input.code { font: 600 24px/32px 'SFMono-Regular', Menlo, Consolas, monospace; letter-spacing: 6px; }
         button { width: 100%; margin-top: 16px; padding: 12px; border: 1px solid #05313a; border-radius: 8px; background: #05313a; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
         button.secondary { margin-top: 12px; background: #fff; color: #05313a; }
+        button.link { width: auto; padding: 0; border: 0; background: none; color: #05313a; font-size: 14px; font-weight: 400; text-decoration: underline; }
         a { color: #05313a; }
         input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #f58a3c; outline-offset: 2px; }
         .error { margin: 8px 0 0; color: #b91c1c; }

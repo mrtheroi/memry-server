@@ -62,4 +62,15 @@ class OAuthSignInController extends Controller
 
         return redirect()->intended();
     }
+
+    /**
+     * Signs out of OAuth only (Passport's own prompt=login drops the whole session, and the dashboard's with it)
+     * and reopens the consent page, which now asks to sign in.
+     */
+    public function switchAccount(Request $request): RedirectResponse
+    {
+        Auth::guard('oauth-web')->logoutCurrentDevice();
+
+        return redirect()->to($request->session()->previousUrl() ?? route('oauth.login'));
+    }
 }
