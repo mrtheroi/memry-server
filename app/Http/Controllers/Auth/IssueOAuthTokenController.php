@@ -17,7 +17,8 @@ class IssueOAuthTokenController extends AccessTokenController
 {
     public function issueToken(ServerRequestInterface $psrRequest, ResponseInterface $psrResponse): Response
     {
-        $clientId = request()->input('client_id') ?? request()->getUser();
+        // Read as Passport does. A client id in the query string is ignored there, so it must not decide the lock.
+        $clientId = ((array) $psrRequest->getParsedBody())['client_id'] ?? request()->getUser();
 
         return DB::transaction(function () use ($clientId, $psrRequest, $psrResponse) {
             if (Str::isUuid($clientId)) {

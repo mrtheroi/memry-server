@@ -127,6 +127,27 @@ test('a renewal and a removal of the same app take turns', function () {
     expect($locks[0])->toBe('update');
 });
 
+test('a renewal takes its turn wherever the client id comes from', function (string $url, bool $basic) {
+    $signIn = connectWithOAuth(userWithTeam());
+    $first = null;
+    DB::listen(function ($query) use (&$first) {
+        if (str_contains($query->sql, '"oauth_')) {
+            $first ??= $query->sql;
+        }
+    });
+
+    $body = ['grant_type' => 'refresh_token', 'refresh_token' => $signIn['refresh_token']];
+    $headers = $basic ? ['Authorization' => 'Basic '.base64_encode($signIn['client_id'].':')] : [];
+    $this->flushHeaders()->post($url, $basic ? $body : $body + ['client_id' => $signIn['client_id']], $headers)->assertOk();
+
+    expect($first)->toEndWith('for share');
+})->with([
+    'body' => ['/oauth/token', false],
+    'basic auth' => ['/oauth/token', true],
+    'another id in the query string' => ['/oauth/token?client_id=x', false],
+    'basic auth with another id in the query string' => ['/oauth/token?client_id=x', true],
+]);
+
 test('a token request with a client id that is not one gets the usual OAuth error', function (?string $clientId) {
     $this->postJson('/oauth/token', array_filter(['grant_type' => 'refresh_token', 'refresh_token' => 'x', 'client_id' => $clientId]))
         ->assertClientError()->assertJsonStructure(['error']);
