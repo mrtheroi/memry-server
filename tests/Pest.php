@@ -258,3 +258,17 @@ function bootWithOAuth(string $flag = 'true'): void
     test()->refreshApplication();
     test()->refreshDatabase();
 }
+
+/** Throwaway signing keys, generated once per run. */
+function usePassportKeys(): void
+{
+    static $keys = null;
+
+    if ($keys === null) {
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($key, $private);
+        $keys = [$private, openssl_pkey_get_details($key)['key']];
+    }
+
+    config(['passport.private_key' => $keys[0], 'passport.public_key' => $keys[1]]);
+}

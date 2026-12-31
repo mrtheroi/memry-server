@@ -4,13 +4,18 @@ namespace App\Providers;
 
 use App\Http\Middleware\ProtectOAuthPages;
 use App\Models\OAuthUser;
+use App\OAuth\LoopbackAuthCodeGrant;
 use Carbon\CarbonInterval;
+use DateInterval;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Http\Request;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Mcp\Server\Registrar;
+use Laravel\Passport\Bridge\AuthCodeRepository;
+use Laravel\Passport\Bridge\RefreshTokenRepository;
 use Laravel\Passport\Passport;
+use League\OAuth2\Server\AuthorizationServer;
 
 /**
  * Registers OAuth (Passport) only when memry.oauth.enabled is on.
@@ -40,6 +45,15 @@ class OAuthServiceProvider extends ServiceProvider
             // Passport looks its token provider up under this exact name.
             'auth.guards.api' => ['driver' => 'passport', 'provider' => 'oauth_users'],
         ]);
+
+        // Replaces Passport's grant of the same name, with the same lifetimes.
+        $this->app->extend(AuthorizationServer::class, function (AuthorizationServer $server) {
+            $grant = new LoopbackAuthCodeGrant($this->app->make(AuthCodeRepository::class), $this->app->make(RefreshTokenRepository::class), new DateInterval('PT10M'));
+            $grant->setRefreshTokenTTL(Passport::refreshTokensExpireIn());
+            $server->enableGrantType($grant, Passport::tokensExpireIn());
+
+            return $server;
+        });
     }
 
     public function boot(): void
@@ -54,7 +68,7 @@ class OAuthServiceProvider extends ServiceProvider
         Passport::authorizationView('oauth.authorize');
 
         // Only the OAuth pages have somewhere to sign in; every other route keeps its own answer.
-        $signInPage = fn (Request $request) => $request->is('oauth/*') ? route('oauth.login') : route('login');
+        $signInPage = fn (Request $request) => $request->is('oauth/*') ? route('oauth.login') : null;
         AuthenticationException::redirectUsing($signInPage);
         Authenticate::redirectUsing($signInPage);
     }
