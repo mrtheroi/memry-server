@@ -342,7 +342,7 @@ curl -s -X DELETE -b jar -H "Origin: https://app.memry.com.mx" -H "X-XSRF-TOKEN:
 
 ## Account deletion
 
-`DELETE /api/account` deletes the authenticated user and all of their data: memories, prompts, every token (not only the one used for the request) and pending login codes. The body must repeat the account email, so a stray call cannot delete the account. The email is trimmed and lowercased, as in the login endpoints. It shares the rate limit of `/mcp/memory` and `/api/context`.
+`DELETE /api/account` deletes the authenticated user and all of their data: memories, prompts, every token (not only the one used for the request), OAuth connections and pending login codes. The body must repeat the account email, so a stray call cannot delete the account. The email is trimmed and lowercased, as in the login endpoints. It shares the rate limit of `/mcp/memory` and `/api/context`.
 
 ```bash
 curl -s -X DELETE https://<your-host>/api/account \

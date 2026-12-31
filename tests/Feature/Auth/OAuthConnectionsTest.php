@@ -49,7 +49,7 @@ test('it lists the apps connected to the account, and nobody else\'s, without se
     expect($rows->keys()->all())->toEqualCanonicalizing([$claude['client_id'], $local['client_id']])
         ->and(array_keys($rows->first()))->toBe(['id', 'name', 'destination', 'created_at', 'last_active_at', 'expires_at'])
         ->and($rows[$claude['client_id']])->toMatchArray(['name' => 'Claude', 'destination' => 'claude.ai'])
-        ->and($rows[$local['client_id']]['destination'])->toBe('an app on this computer (localhost:3118)')
+        ->and($rows[$local['client_id']]['destination'])->toBe('an app on your computer (localhost:3118)')
         ->and(now()->diffInDays($rows[$claude['client_id']]['expires_at']))->toBeBetween(29.9, 30.1);
 });
 
@@ -108,21 +108,49 @@ test('someone else\'s connection and an unknown one get the same 404', function 
     callMcp($signIn['access_token'])->assertOk();
 });
 
-test('an app that renews while it is being removed stays removed', function () {
+// Two real connections cannot see each other's rows inside a test transaction, so this pins the locks that make them take turns.
+test('a renewal and a removal of the same app take turns', function () {
     $user = userWithTeam();
     $signIn = connectWithOAuth($user);
-
-    // A renewal revokes the old tokens before it stores the new ones.
-    $removed = false;
-    DB::listen(function ($query) use (&$removed, $user, $signIn) {
-        if (! $removed && str_starts_with($query->sql, 'update "oauth_refresh_tokens"')) {
-            $removed = app(OAuthConnections::class)->disconnect($user->id, $signIn['client_id']);
+    $locks = [];
+    DB::listen(function ($query) use (&$locks) {
+        if (preg_match('/"oauth_(clients|access_tokens|refresh_tokens|auth_codes)"/', $query->sql)) {
+            $locks[] = preg_match('/for (share|update)$/', $query->sql, $match) ? $match[1] : 'none';
         }
     });
 
-    // The new token has no app to belong to, so the database refuses it.
-    expect(renewOAuth($signIn)->assertServerError()->getContent())->not->toContain('access_token":');
-    expect($removed)->toBeTrue();
+    renewOAuth($signIn)->assertOk();
+    expect($locks[0])->toBe('share');
+
+    $locks = [];
+    app(OAuthConnections::class)->disconnect($user->id, $signIn['client_id']);
+    expect($locks[0])->toBe('update');
+});
+
+test('a token request with a client id that is not one gets the usual OAuth error', function (?string $clientId) {
+    $this->postJson('/oauth/token', array_filter(['grant_type' => 'refresh_token', 'refresh_token' => 'x', 'client_id' => $clientId]))
+        ->assertClientError()->assertJsonStructure(['error']);
+})->with(['missing' => null, 'not a uuid' => 'nope', 'unknown' => '01a2cd66-28b9-73b6-b90e-c8c2805987d5']);
+
+test('removing a connection keeps the app while someone else is signing in with it', function () {
+    [$ana, $bob] = [userWithTeam(), userWithTeam()];
+    $signIn = connectWithOAuth($ana);
+    DB::table('oauth_auth_codes')->insert(['id' => Str::random(80), 'user_id' => $bob->id, 'client_id' => $signIn['client_id'], 'revoked' => false, 'expires_at' => now()->addMinutes(5)]);
+
+    disconnect($ana, $signIn['client_id'])->assertNoContent();
+
+    expect(DB::table('oauth_auth_codes')->count())->toBe(1);
+});
+
+test('memory:revoke also cancels a sign-in that was allowed but not finished', function () {
+    $ana = userWithTeam();
+    $signIn = connectWithOAuth($ana);
+    DB::table('oauth_access_tokens')->delete();
+    DB::table('oauth_auth_codes')->update(['revoked' => false]);
+
+    $this->artisan('memory:revoke', ['email' => $ana->email])->assertSuccessful();
+
+    expect(DB::table('oauth_auth_codes')->count())->toBe(0);
 });
 
 test('connections need full access: OAuth and usage tokens cannot see or remove them', function () {

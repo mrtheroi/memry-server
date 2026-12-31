@@ -9,7 +9,7 @@ Security notes for memry-server. See [API](api.md) for the endpoints they apply 
 - Owners and admins see all the team's projects; members see nothing until project grants exist. Memories without a project are visible only to owners and admins.
 - `get-memory` answers `Memory not found.` for another team's id, the same as for a missing id, so it does not reveal that the memory exists. Every id listed by `get-context` or `search-memory` can be read with `get-memory` under the same token.
 - Self-hosted upgrades backfill teams automatically during `migrate`; the migration refuses to finish if any memory or prompt is left without a team.
-- `DELETE /api/account` requires the account email in the body and removes all of the user's data (memories, prompts, tokens and login codes).
+- `DELETE /api/account` requires the account email in the body and removes all of the user's data (memories, prompts, tokens, OAuth connections and login codes).
 - Every tool validates its input on the server, including maximum lengths (255 characters for identifiers, 20,000 for content).
 
 ## Tokens

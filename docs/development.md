@@ -99,7 +99,7 @@ app/
 │   └── Commands/
 │       ├── IssueMemoryToken.php           # memory:token — issues a Sanctum token, creates the user after confirmation
 │       ├── MergeMemoryProjects.php        # memory:merge-projects — moves memories and prompts between projects
-│       └── RevokeMemoryTokens.php         # memory:revoke — revokes every token of a user
+│       └── RevokeMemoryTokens.php         # memory:revoke — revokes every token and OAuth connection of a user
 ├── Http/
 │   └── Controllers/
 │       ├── Auth/

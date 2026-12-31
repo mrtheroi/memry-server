@@ -50,33 +50,35 @@ class OAuthConnections
     public function disconnect(int $userId, string $clientId): bool
     {
         return DB::transaction(function () use ($userId, $clientId) {
-            // Storing a token needs its app, so a renewal under way waits here and then finds the app gone.
+            // Takes turns with IssueOAuthTokenController: a renewal under way ends first and its token is deleted
+            // below, and a later one finds nothing to renew.
             DB::table('oauth_clients')->where('id', $clientId)->lockForUpdate()->first();
 
             // Renewals go with their access token.
             $deleted = DB::table('oauth_access_tokens')->where('user_id', $userId)->where('client_id', $clientId)->delete();
 
-            if ($deleted === 0) {
-                return false;
-            }
-
             DB::table('oauth_auth_codes')->where('user_id', $userId)->where('client_id', $clientId)->delete();
 
-            // Without its app, a renewal already under way has nothing to attach a new token to. Kept when the
-            // operator created it (it has a secret) or another user is connected through it.
+            // The app stays if the operator created it (it has a secret) or another user connects through it.
             DB::table('oauth_clients')
                 ->where('id', $clientId)
                 ->whereNull('secret')
                 ->whereNotExists(fn ($query) => $query->from('oauth_access_tokens')->whereColumn('client_id', 'oauth_clients.id'))
+                ->whereNotExists(fn ($query) => $query->from('oauth_auth_codes')->whereColumn('client_id', 'oauth_clients.id'))
                 ->delete();
 
-            return true;
+            return $deleted > 0;
         });
     }
 
+    /**
+     * Also cancels sign-ins the user allowed that the app has not finished, which are not counted.
+     */
     public function disconnectAll(int $userId): int
     {
-        return DB::table('oauth_access_tokens')->where('user_id', $userId)->distinct()->pluck('client_id')
+        return DB::table('oauth_access_tokens')->where('user_id', $userId)->select('client_id')
+            ->union(DB::table('oauth_auth_codes')->where('user_id', $userId)->select('client_id'))
+            ->pluck('client_id')
             ->filter(fn (string $clientId) => $this->disconnect($userId, $clientId))
             ->count();
     }
