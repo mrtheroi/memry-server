@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\DeleteAccountController;
 use App\Http\Controllers\Auth\ListTokensController;
 use App\Http\Controllers\Auth\LoginCodeController;
 use App\Http\Controllers\Auth\MeController;
+use App\Http\Controllers\Auth\OAuthConnectionsController;
 use App\Http\Controllers\Auth\RevokeOneTokenController;
 use App\Http\Controllers\Auth\RevokeTokenController;
 use App\Http\Controllers\Auth\RevokeUsageTokensController;
@@ -36,6 +37,10 @@ Route::middleware(['auth:sanctum', 'abilities:*'])->group(function () {
     Route::delete('/auth/token', RevokeTokenController::class)->middleware('throttle:auth-tokens');
     Route::get('/auth/tokens', ListTokensController::class)->middleware('throttle:auth-tokens');
     Route::delete('/auth/tokens/{id}', RevokeOneTokenController::class)->whereNumber('id')->middleware('throttle:auth-tokens');
+
+    // Always on, so connections left from before OAuth was turned off can still be removed.
+    Route::get('/auth/connections', [OAuthConnectionsController::class, 'index'])->middleware('throttle:auth-tokens');
+    Route::delete('/auth/connections/{id}', [OAuthConnectionsController::class, 'destroy'])->middleware('throttle:auth-tokens');
 
     Route::delete('/session', [SessionController::class, 'destroy'])->middleware('throttle:auth-tokens');
     Route::get('/me', MeController::class)->middleware('throttle:mcp');
