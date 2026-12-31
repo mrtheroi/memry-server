@@ -25,6 +25,17 @@ Security notes for memry-server. See [API](api.md) for the endpoints they apply 
 
 - **Usage ingest.** `POST /api/otlp/v1/metrics` (`usage:write`, JSON only, body capped at 1 MB and 5000 points) stores only numbers: per user, team, metric, model, token type, query source, Claude session id and time window, plus the value. No prompt text, tool names, file paths or other attributes are stored, and the user and team come from the token, never from payload attributes such as `user.email`. A retried export cannot double count (unique per series and window). The series identity (`series_hash`) covers every data point attribute, including the `user.email`, `user.id`, `organization.id` and `terminal.type` Claude Code always sends, so it is a keyed HMAC-SHA256, not a plain hash: its key is derived from `APP_KEY` with a fixed context label (separate from Laravel's own use of the key), and without that secret a hash can be neither reversed nor confirmed against a guessed email. Rotating `APP_KEY` changes future hashes, so a point retried across a rotation could be stored twice; rotation is rare and this is accepted. Rows are removed with the user or team; time-based retention is not implemented yet.
 
+## OAuth
+
+Off unless `MEMRY_OAUTH_ENABLED` is on. Browser-based MCP clients then sign in without the CLI.
+
+- OAuth tokens work only on `/mcp/memory`, with the `mcp:use` scope and on the user's personal team.
+- Access lasts 1 hour. Its renewal lasts 30 days and works once: each use replaces it.
+- Any app can register itself, but it can send the access only to `https://claude.ai` or to the user's own computer (`http://localhost`, `127.0.0.1` or `[::1]`, any port). PKCE is required.
+- The consent page shows where the access goes, because an app can register under any name. Local apps ask for permission every time.
+- `memory:prune-oauth` runs daily from the scheduler. It deletes sign-ins that can no longer be used or renewed, and apps without a secret (every self-registered one) older than 7 days that have no sign-ins left. It does not run while OAuth is off.
+- Discovery, registration and sign-in are public. They reveal no memories and no tools.
+
 ## Login codes
 
 - Codes are stored only as HMAC-SHA256 hashes.
@@ -51,5 +62,7 @@ Beyond these limits the server returns 429.
 | `/mcp/memory`, `/api/context`, `GET /api/me` and `DELETE /api/account` (shared) | 60 requests per minute per user |
 | `POST /api/auth/code` | 3 requests per 10 minutes per email, and 10 per hour per IP |
 | `POST /api/auth/token` and `POST /api/session` (shared) | 20 requests per minute per IP |
+| `POST /oauth/register` (OAuth on) | 60 requests per minute per IP |
+| `POST /oauth/login` and `POST /oauth/login/code` (OAuth on) | Shared with `POST /api/auth/code` and `POST /api/auth/token` |
 | `POST /api/otlp/v1/metrics` | 120 requests per minute per user |
 | `POST /api/auth/usage-token`, `DELETE /api/auth/usage-tokens`, `DELETE /api/auth/token`, `GET /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` and `DELETE /api/session` (shared) | 10 requests per minute per user |

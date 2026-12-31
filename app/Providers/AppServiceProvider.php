@@ -73,6 +73,8 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perHour(10)->by('ip:'.$request->ip()),
             ];
         });
+        // Loose on purpose: claude.ai registers an app per connection, for all its users, from a few shared IPs.
+        RateLimiter::for('oauth-register', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
         RateLimiter::for('auth-token', fn (Request $request) => Limit::perMinute(20)->by($request->ip()));
     }
 }
