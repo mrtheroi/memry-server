@@ -12,14 +12,6 @@ use Laravel\Passport\Passport;
 
 uses(RefreshDatabase::class);
 
-// Providers read the flag while the application boots, so it has to boot again with it on.
-function bootWithOAuth(string $flag = 'true'): void
-{
-    $_SERVER['MEMRY_OAUTH_ENABLED'] = $flag;
-    test()->refreshApplication();
-    test()->refreshDatabase();
-}
-
 afterEach(function () {
     unset($_SERVER['MEMRY_OAUTH_ENABLED']);
 });

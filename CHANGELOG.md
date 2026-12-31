@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **OAuth foundation, off by default.** Laravel Passport is installed next to Sanctum, with its tables and its own user model and guards, behind `MEMRY_OAUTH_ENABLED` (default `false`). While it is off, no OAuth route or guard exists and no Passport keys are needed; CLI tokens, dashboard sessions and self-hosted installs work as before. It is not usable yet: the sign-in pages and the MCP endpoint support come in later changes. The new migrations only create empty `oauth_*` tables. Installs without Docker need the PHP `sodium` extension for `composer install`.
+- **OAuth foundation, off by default.** Laravel Passport is installed next to Sanctum, with its tables and its own user model and guards, behind `MEMRY_OAUTH_ENABLED` (default `false`). While it is off, no OAuth route or guard exists and no Passport keys are needed; CLI tokens, dashboard sessions and self-hosted installs work as before. The new migrations only create empty `oauth_*` tables. Installs without Docker need the PHP `sodium` extension for `composer install`.
+- **OAuth sign-in and consent pages, still off by default.** With `MEMRY_OAUTH_ENABLED` on, an app that asks for access opens `/oauth/login`, where the user signs in with the same emailed 6-digit code as the CLI and the dashboard (same rules and rate limits), and then a page that names the app, the account, what it allows and where the access is sent. The pages need no built front-end assets and cannot be framed by other sites. The MCP endpoint does not accept OAuth tokens yet.
 
 ### Security
 
