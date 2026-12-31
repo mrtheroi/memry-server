@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Http\Controllers\Auth\AuthorizeOAuthAppController;
 use App\Http\Middleware\ProtectOAuthPages;
 use App\Models\OAuthUser;
 use App\OAuth\LoopbackAuthCodeGrant;
@@ -9,11 +10,14 @@ use Carbon\CarbonInterval;
 use DateInterval;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Middleware\Authenticate;
+use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Mcp\Server\Registrar;
 use Laravel\Passport\Bridge\AuthCodeRepository;
 use Laravel\Passport\Bridge\RefreshTokenRepository;
+use Laravel\Passport\Http\Controllers\AuthorizationController;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\AuthorizationServer;
 
@@ -45,6 +49,9 @@ class OAuthServiceProvider extends ServiceProvider
             // Passport looks its token provider up under this exact name.
             'auth.guards.api' => ['driver' => 'passport', 'provider' => 'oauth_users'],
         ]);
+
+        $this->app->bind(AuthorizationController::class, AuthorizeOAuthAppController::class);
+        $this->app->when(AuthorizeOAuthAppController::class)->needs(StatefulGuard::class)->give(fn () => Auth::guard('oauth-web'));
 
         // Replaces Passport's grant of the same name, with the same lifetimes.
         $this->app->extend(AuthorizationServer::class, function (AuthorizationServer $server) {

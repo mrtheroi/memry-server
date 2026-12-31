@@ -7,6 +7,7 @@ use Carbon\CarbonInterval;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Testing\TestResponse;
 use Laravel\Passport\Passport;
 
@@ -171,4 +172,57 @@ test('the port of a website is never ignored', function () {
     $clientId = $this->postJson('/oauth/register', ['redirect_uris' => ['https://claude.ai/cb']])->assertCreated()->json('client_id');
 
     askForAccess(userWithTeam(), $clientId, 'https://claude.ai:8443/cb')->assertUnauthorized();
+});
+
+test('a browser session is not enough to reach the MCP server: it takes a token', function () {
+    $this->actingAs(OAuthUser::find(userWithTeam()->id), 'oauth-web');
+    $cookie = $this->post('/oauth/token/refresh')->assertOk()->getCookie(Passport::cookie())->getValue();
+    app('auth')->forgetGuards();
+
+    $this->withCredentials()->withCookie(Passport::cookie(), $cookie)->withHeader('X-CSRF-TOKEN', session()->token())
+        ->postJson('/mcp/memory', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])
+        ->assertUnauthorized();
+});
+
+test('an app on this computer has to ask every time, a website may reuse the permission', function (string $redirectUri, bool $asksAgain) {
+    $user = userWithTeam();
+    $clientId = connectWithOAuth($user, $redirectUri)['client_id'];
+
+    $again = askForAccess($user, $clientId, $redirectUri);
+
+    $asksAgain ? $again->assertOk()->assertSee('Allow access') : $again->assertRedirectContains('code=');
+})->with([
+    ['http://localhost:3118/callback', true],
+    ['http://127.0.0.1:3118/callback', true],
+    ['https://claude.ai/api/mcp/auth_callback', false],
+]);
+
+test('a bad token does not fill the error log', function () {
+    Exceptions::fake();
+
+    callMcp('1|unknown')->assertUnauthorized();
+    callMcp('aaaa.bbbb.cccc')->assertUnauthorized();
+
+    Exceptions::assertNothingReported();
+});
+
+test('an app without PKCE is refused', function () {
+    $clientId = $this->postJson('/oauth/register', ['redirect_uris' => ['https://claude.ai/cb']])->assertCreated()->json('client_id');
+
+    $this->actingAs(OAuthUser::find(userWithTeam()->id), 'oauth-web')
+        ->get('/oauth/authorize?'.http_build_query(['response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => 'https://claude.ai/cb', 'scope' => 'mcp:use']))
+        ->assertStatus(400);
+});
+
+test('a sign-in code lasts 10 minutes and its renewal 30 days', function () {
+    connectWithOAuth(userWithTeam());
+
+    expect(now()->diffInMinutes(DB::table('oauth_auth_codes')->value('expires_at')))->toBeBetween(9, 10)
+        ->and(now()->diffInDays(DB::table('oauth_refresh_tokens')->value('expires_at')))->toBeBetween(29.9, 30);
+});
+
+test('localhost does not stand in for a registered 127.0.0.1', function () {
+    $clientId = $this->postJson('/oauth/register', ['redirect_uris' => ['http://127.0.0.1:3118/callback']])->assertCreated()->json('client_id');
+
+    askForAccess(userWithTeam(), $clientId, 'http://localhost:3118/callback')->assertUnauthorized();
 });
