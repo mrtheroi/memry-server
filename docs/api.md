@@ -4,7 +4,7 @@ HTTP endpoints and MCP tools served by memry-server. Production host: `https://a
 
 ## MCP tools
 
-Served at `POST /mcp/memory` (Sanctum bearer token). Agents discover the tools with `tools/list` and invoke them with `tools/call`.
+Served at `POST /mcp/memory` (Sanctum bearer token, or an OAuth access token with the `mcp:use` scope when the server has OAuth on; OAuth tokens work on no other endpoint). Agents discover the tools with `tools/list` and invoke them with `tools/call`.
 
 Project names are normalized on write and on query (trimmed, lowercased, repeated `--`/`__` collapsed), so `dbmcp`, `dbMcp` and ` DbMcp ` refer to the same project.
 
