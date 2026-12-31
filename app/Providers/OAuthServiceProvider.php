@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Http\Controllers\Auth\AuthorizeOAuthAppController;
+use App\Http\Controllers\Auth\IssueOAuthTokenController;
 use App\Http\Middleware\ProtectOAuthPages;
 use App\Models\OAuthUser;
 use App\OAuth\LoopbackAuthCodeGrant;
@@ -17,6 +18,7 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Mcp\Server\Registrar;
 use Laravel\Passport\Bridge\AuthCodeRepository;
 use Laravel\Passport\Bridge\RefreshTokenRepository;
+use Laravel\Passport\Http\Controllers\AccessTokenController;
 use Laravel\Passport\Http\Controllers\AuthorizationController;
 use Laravel\Passport\Passport;
 use League\OAuth2\Server\AuthorizationServer;
@@ -52,6 +54,7 @@ class OAuthServiceProvider extends ServiceProvider
             'auth.guards.api' => ['driver' => 'passport', 'provider' => 'oauth_users'],
         ]);
 
+        $this->app->bind(AccessTokenController::class, IssueOAuthTokenController::class);
         $this->app->bind(AuthorizationController::class, AuthorizeOAuthAppController::class);
         $this->app->when(AuthorizeOAuthAppController::class)->needs(StatefulGuard::class)->give(fn () => Auth::guard('oauth-web'));
 

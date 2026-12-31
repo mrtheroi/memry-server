@@ -137,7 +137,7 @@ test('the consent page shows which app, which account and where the access goes'
         ->assertSee($destination);
 })->with([
     'website' => [CLAUDE_CALLBACK, 'claude.ai'],
-    'local app' => ['http://127.0.0.1:3118/callback', 'an app on this computer (127.0.0.1:3118)'],
+    'local app' => ['http://127.0.0.1:3118/callback', 'an app on your computer (127.0.0.1:3118)'],
 ]);
 
 /** Submits a form exactly as the page renders it: tests skip the CSRF check, so a missing field would go unnoticed. */
@@ -218,7 +218,7 @@ test('the consent page never names a site the access does not go to', function (
     'no slashes' => ['https:evil.test/cb', 'https:evil.test/cb'],
     'host that starts like this computer' => ['http://127.0.0.1.evil.test/cb', '127.0.0.1.evil.test'],
     'port' => ['https://claude.ai:8443/cb', 'claude.ai:8443'],
-    'IPv6 loopback' => ['http://[::1]:3118/cb', 'an app on this computer ([::1]:3118)'],
+    'IPv6 loopback' => ['http://[::1]:3118/cb', 'an app on your computer ([::1]:3118)'],
 ]);
 
 test('the consent page shows the requested address of an app that registered several', function () {

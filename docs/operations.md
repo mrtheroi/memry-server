@@ -7,7 +7,7 @@ Artisan commands and the legacy Claude Code hook. See [Development](development.
 ```bash
 php artisan memory:token you@example.com   # prints a token once
 php artisan memory:token you@example.com --create   # non-interactive consoles (e.g. Laravel Cloud)
-php artisan memory:revoke you@example.com           # revokes every token of the user
+php artisan memory:revoke you@example.com           # revokes every token and OAuth connection of the user
 php artisan memory:merge-projects dbmcp memry        # moves every user's memories and prompts of dbmcp into memry
 php artisan memory:merge-projects dbmcp memry --email=you@example.com   # only that user's rows
 ```

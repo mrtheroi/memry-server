@@ -21,7 +21,7 @@ class AccessDestination
         $address = $match['host'].($match['port'] ?? '');
 
         return in_array(strtolower($match['host']), ['localhost', '127.0.0.1', '[::1]'], true)
-            ? "an app on this computer ({$address})"
+            ? "an app on your computer ({$address})"
             : $address;
     }
 }

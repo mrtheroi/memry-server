@@ -2,7 +2,9 @@
 
 use App\Memory\Domain\Observation;
 use App\Memory\Infrastructure\Persistence\EloquentMemoryRepository;
+use App\Models\OAuthUser;
 use App\Models\User;
+use App\Team\Application\ProvisionPersonalTeam;
 use App\Team\Domain\AccessContext;
 use App\Team\Domain\AccessContextResolver;
 use App\Team\Domain\ProjectAccess;
@@ -12,6 +14,7 @@ use App\Team\Infrastructure\Persistence\TeamRecord;
 use App\Usage\Application\OtlpMetricsParser;
 use App\Usage\Domain\ParsedUsage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Laravel\Mcp\Server\Testing\TestResponse;
 use PHPUnit\Framework\Assert;
 use Tests\TestCase;
@@ -271,4 +274,54 @@ function usePassportKeys(): void
     }
 
     config(['passport.private_key' => $keys[0], 'passport.public_key' => $keys[1]]);
+}
+
+/*
+ * OAuth sign-in helpers.
+ */
+const PKCE_VERIFIER = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+function userWithTeam(): User
+{
+    return tap(User::factory()->create(), fn (User $user) => app(ProvisionPersonalTeam::class)->forUser($user->id));
+}
+
+function askForAccess(User $user, string $clientId, string $redirectUri, string $scope = 'mcp:use'): Illuminate\Testing\TestResponse
+{
+    // Routes keep their controller, and with it the guard of the previous user, for the life of the process.
+    foreach (app('router')->getRoutes() as $route) {
+        $route->flushController();
+    }
+    app('auth')->forgetGuards();
+    test()->flushSession()->flushHeaders();
+
+    return test()->actingAs(OAuthUser::find($user->id), 'oauth-web')->get('/oauth/authorize?'.http_build_query([
+        'response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => $redirectUri, 'scope' => $scope, 'state' => 's',
+        'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', PKCE_VERIFIER, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256',
+    ]));
+}
+
+/** The whole flow an MCP client runs: register, ask for access, get allowed, exchange the code. */
+function connectWithOAuth(User $user, string $registered = 'https://claude.ai/api/mcp/auth_callback', ?string $used = null, string $scope = 'mcp:use'): array
+{
+    $used ??= $registered;
+    $clientId = test()->postJson('/oauth/register', ['client_name' => 'Claude', 'redirect_uris' => [$registered]])->assertCreated()->json('client_id');
+
+    askForAccess($user, $clientId, $used, $scope)->assertOk();
+    $location = test()->post('/oauth/authorize', ['auth_token' => session('authToken')])->assertRedirect()->headers->get('Location');
+    expect($location)->toStartWith($used);
+
+    return ['client_id' => $clientId] + test()->post('/oauth/token', [
+        'grant_type' => 'authorization_code', 'client_id' => $clientId, 'redirect_uri' => $used,
+        'code' => Request::create($location)->query('code'), 'code_verifier' => PKCE_VERIFIER,
+    ])->assertOk()->json();
+}
+
+function callMcp(?string $token, string $method = 'tools/list', array $params = []): Illuminate\Testing\TestResponse
+{
+    app('auth')->forgetGuards();
+    test()->flushHeaders();
+
+    return test()->withHeaders($token === null ? [] : ['Authorization' => "Bearer {$token}"])
+        ->postJson('/mcp/memory', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => (object) $params]);
 }

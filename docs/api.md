@@ -67,6 +67,10 @@ The email is trimmed and lowercased. The code has 6 digits, expires in 5 minutes
 | `DELETE /api/auth/tokens/{id}` | `204` | That token is revoked; the others stay valid |
 | | `404` | Unknown id or a token of another user (indistinguishable) |
 | | `429` | Rate limit exceeded for the user |
+| `GET /api/auth/connections` | `200` | `{"data": [{"id", "name", "destination", "created_at", "last_active_at", "expires_at"}]}`: the apps connected with OAuth that can still use or renew their access. `name` is chosen by the app; `destination` says where its access is sent. `last_active_at` is the last sign-in or renewal. Always `200`, with an empty list when there are none |
+| `DELETE /api/auth/connections/{id}` | `204` | The app loses access at once and cannot renew it; other connections and tokens stay valid |
+| | `404` | Unknown id or a connection of another user (indistinguishable) |
+| | `429` | Rate limit exceeded for the user |
 
 ### Token abilities and the usage token
 
@@ -338,7 +342,7 @@ curl -s -X DELETE -b jar -H "Origin: https://app.memry.com.mx" -H "X-XSRF-TOKEN:
 
 ## Account deletion
 
-`DELETE /api/account` deletes the authenticated user and all of their data: memories, prompts, every token (not only the one used for the request) and pending login codes. The body must repeat the account email, so a stray call cannot delete the account. The email is trimmed and lowercased, as in the login endpoints. It shares the rate limit of `/mcp/memory` and `/api/context`.
+`DELETE /api/account` deletes the authenticated user and all of their data: memories, prompts, every token (not only the one used for the request), OAuth connections and pending login codes. The body must repeat the account email, so a stray call cannot delete the account. The email is trimmed and lowercased, as in the login endpoints. It shares the rate limit of `/mcp/memory` and `/api/context`.
 
 ```bash
 curl -s -X DELETE https://<your-host>/api/account \

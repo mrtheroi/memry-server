@@ -9,13 +9,13 @@ Security notes for memry-server. See [API](api.md) for the endpoints they apply 
 - Owners and admins see all the team's projects; members see nothing until project grants exist. Memories without a project are visible only to owners and admins.
 - `get-memory` answers `Memory not found.` for another team's id, the same as for a missing id, so it does not reveal that the memory exists. Every id listed by `get-context` or `search-memory` can be read with `get-memory` under the same token.
 - Self-hosted upgrades backfill teams automatically during `migrate`; the migration refuses to finish if any memory or prompt is left without a team.
-- `DELETE /api/account` requires the account email in the body and removes all of the user's data (memories, prompts, tokens and login codes).
+- `DELETE /api/account` requires the account email in the body and removes all of the user's data (memories, prompts, tokens, OAuth connections and login codes).
 - Every tool validates its input on the server, including maximum lengths (255 characters for identifiers, 20,000 for content).
 
 ## Tokens
 
 - Only the SHA-256 hash of each token is stored.
-- A leaked token is revoked with `php artisan memory:revoke <email>` (every token of the user); a client can revoke its own token with `DELETE /api/auth/token`, or any one of its user's tokens with `DELETE /api/auth/tokens/{id}` (`GET /api/auth/tokens` lists them without secrets).
+- A leaked token is revoked with `php artisan memory:revoke <email>` (every token and OAuth connection of the user); a client can revoke its own token with `DELETE /api/auth/token`, or any one of its user's tokens with `DELETE /api/auth/tokens/{id}` (`GET /api/auth/tokens` lists them without secrets).
 - A token expires after 30 days without use (`MEMRY_TOKEN_IDLE_DAYS`, default 30); a token used regularly never expires. The window counts from `last_used_at`, or from creation if it was never used. An expired token gets the same `401 {"message":"Unauthenticated."}` as an invalid one.
 - Optional absolute lifetime since creation: set `expiration` (minutes) in `config/sanctum.php`; it is `null` (off) by default and combines with the idle window (the earliest wins).
 - `memory:prune-tokens` deletes expired tokens and runs daily from the scheduler.
@@ -33,6 +33,7 @@ Off unless `MEMRY_OAUTH_ENABLED` is on. Browser-based MCP clients then sign in w
 - Access lasts 1 hour. Its renewal lasts 30 days and works once: each use replaces it.
 - Any app can register itself, but it can send the access only to `https://claude.ai` or to the user's own computer (`http://localhost`, `127.0.0.1` or `[::1]`, any port). PKCE is required.
 - The consent page shows where the access goes, because an app can register under any name. Local apps ask for permission every time.
+- A user sees and removes connected apps with `GET /api/auth/connections` and `DELETE /api/auth/connections/{id}`. Deleting the account and `memory:revoke` remove them too.
 - `memory:prune-oauth` runs daily from the scheduler. It deletes sign-ins that can no longer be used or renewed, and apps without a secret (every self-registered one) older than 7 days that have no sign-ins left. It does not run while OAuth is off.
 - Discovery, registration and sign-in are public. They reveal no memories and no tools.
 
@@ -65,4 +66,4 @@ Beyond these limits the server returns 429.
 | `POST /oauth/register` (OAuth on) | 60 requests per minute per IP |
 | `POST /oauth/login` and `POST /oauth/login/code` (OAuth on) | Shared with `POST /api/auth/code` and `POST /api/auth/token` |
 | `POST /api/otlp/v1/metrics` | 120 requests per minute per user |
-| `POST /api/auth/usage-token`, `DELETE /api/auth/usage-tokens`, `DELETE /api/auth/token`, `GET /api/auth/tokens`, `DELETE /api/auth/tokens/{id}` and `DELETE /api/session` (shared) | 10 requests per minute per user |
+| `POST /api/auth/usage-token`, `DELETE /api/auth/usage-tokens`, `DELETE /api/auth/token`, `GET /api/auth/tokens`, `DELETE /api/auth/tokens/{id}`, `GET /api/auth/connections`, `DELETE /api/auth/connections/{id}` and `DELETE /api/session` (shared) | 10 requests per minute per user |
