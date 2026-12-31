@@ -11,3 +11,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command('model:prune', ['--model' => [LoginCode::class]])->daily();
 Schedule::command('memory:prune-tokens')->daily();
+Schedule::command('memory:prune-oauth')->daily()->when(fn () => config('memry.oauth.enabled'));

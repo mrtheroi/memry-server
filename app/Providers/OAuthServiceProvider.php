@@ -42,6 +42,8 @@ class OAuthServiceProvider extends ServiceProvider
         Passport::refreshTokensExpireIn(CarbonInterval::days(30));
 
         config([
+            // Where apps may send the access; the package allows any domain. http://localhost covers every loopback address and port.
+            'mcp.redirect_domains' => ['https://claude.ai', 'http://localhost'],
             'passport.guard' => 'oauth-web',
             'passport.middleware' => [ProtectOAuthPages::class],
             'auth.providers.oauth_users' => ['driver' => 'eloquent', 'model' => OAuthUser::class],
