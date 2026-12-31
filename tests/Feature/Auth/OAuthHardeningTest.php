@@ -1,9 +1,12 @@
 <?php
 
+use App\Models\OAuthUser;
 use App\Models\User;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -73,6 +76,27 @@ function oauthSignIn(string $clientId, int $daysAgo): void
     DB::table('oauth_refresh_tokens')->insert(['id' => Str::random(80), 'access_token_id' => $id, 'revoked' => false, 'expires_at' => $issued->copy()->addDays(30)]);
 }
 
+function oauthSignInOverHttp(bool $cleanBeforeExchange = false): array
+{
+    $clientId = test()->postJson('/oauth/register', ['redirect_uris' => ['https://claude.ai/cb']])->assertCreated()->json('client_id');
+    $verifier = str_repeat('v', 64);
+    test()->actingAs(OAuthUser::find(User::factory()->create()->id), 'oauth-web')->get('/oauth/authorize?'.http_build_query([
+        'response_type' => 'code', 'client_id' => $clientId, 'redirect_uri' => 'https://claude.ai/cb', 'scope' => 'mcp:use',
+        'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='), 'code_challenge_method' => 'S256',
+    ]))->assertOk();
+    $location = test()->post('/oauth/authorize', ['auth_token' => session('authToken')])->assertRedirect()->headers->get('Location');
+
+    if ($cleanBeforeExchange) {
+        DB::table('oauth_clients')->update(['created_at' => now()->subDays(60)]);
+        Artisan::call('memory:prune-oauth');
+    }
+
+    return ['client_id' => $clientId] + test()->post('/oauth/token', [
+        'grant_type' => 'authorization_code', 'client_id' => $clientId, 'redirect_uri' => 'https://claude.ai/cb',
+        'code' => Request::create($location)->query('code'), 'code_verifier' => $verifier,
+    ])->assertOk()->json();
+}
+
 test('the daily cleanup deletes apps nobody uses and ended sign-ins, and keeps the rest', function () {
     $abandoned = oauthClient(daysOld: 8);
     $recent = oauthClient(daysOld: 6);
@@ -80,13 +104,42 @@ test('the daily cleanup deletes apps nobody uses and ended sign-ins, and keeps t
     oauthSignIn($active = oauthClient(daysOld: 60), daysAgo: 29);
     oauthSignIn($ended = oauthClient(daysOld: 60), daysAgo: 38);
 
-    $this->artisan('memory:prune-oauth')->expectsOutput('Pruned 2 OAuth apps.')->assertSuccessful();
+    // The app of an ended sign-in goes one run later than its tokens.
+    $this->artisan('memory:prune-oauth')->expectsOutput('Pruned 1 OAuth apps.')->assertSuccessful();
+    expect(DB::table('oauth_clients')->pluck('id'))->toContain($ended)->not->toContain($abandoned);
+    $this->artisan('memory:prune-oauth')->expectsOutput('Pruned 1 OAuth apps.')->assertSuccessful();
 
     expect(DB::table('oauth_clients')->pluck('id')->all())->toEqualCanonicalizing([$recent, $byOperator, $active])
         ->and(DB::table('oauth_access_tokens')->pluck('client_id')->all())->toBe([$active])
         ->and(DB::table('oauth_refresh_tokens')->count())->toBe(1);
 
     $this->artisan('memory:prune-oauth')->expectsOutput('Pruned 0 OAuth apps.')->assertSuccessful();
+});
+
+test('a cleanup in the middle of a renewal does not end the sign-in', function () {
+    $signIn = oauthSignInOverHttp();
+    DB::table('oauth_clients')->update(['created_at' => now()->subDays(60)]);
+
+    // A renewal revokes the old tokens before it stores the new ones, and the cleanup deletes revoked tokens.
+    $cleaned = false;
+    DB::listen(function ($query) use (&$cleaned) {
+        if (! $cleaned && str_starts_with($query->sql, 'update "oauth_refresh_tokens"')) {
+            $cleaned = true;
+            Artisan::call('memory:prune-oauth');
+        }
+    });
+
+    $renewed = $this->post('/oauth/token', ['grant_type' => 'refresh_token', 'client_id' => $signIn['client_id'], 'refresh_token' => $signIn['refresh_token']])->assertOk()->json();
+
+    expect($cleaned)->toBeTrue();
+    app('auth')->forgetGuards();
+    $this->withToken($renewed['access_token'])->postJson('/mcp/memory', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
+});
+
+test('the cleanup keeps an app whose user has just allowed access', function () {
+    $signIn = oauthSignInOverHttp(cleanBeforeExchange: true);
+
+    expect($signIn)->toHaveKey('access_token');
 });
 
 test('an app that was cleaned up is told to register again', function () {

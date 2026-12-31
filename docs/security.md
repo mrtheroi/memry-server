@@ -33,7 +33,7 @@ Off unless `MEMRY_OAUTH_ENABLED` is on. Browser-based MCP clients then sign in w
 - Access lasts 1 hour. Its renewal lasts 30 days and works once: each use replaces it.
 - Any app can register itself, but it can send the access only to `https://claude.ai` or to the user's own computer (`http://localhost`, `127.0.0.1` or `[::1]`, any port). PKCE is required.
 - The consent page shows where the access goes, because an app can register under any name. Local apps ask for permission every time.
-- `memory:prune-oauth` runs daily from the scheduler. It deletes sign-ins that ended more than 7 days ago, and self-registered apps older than 7 days that have no sign-ins left.
+- `memory:prune-oauth` runs daily from the scheduler. It deletes sign-ins that can no longer be used or renewed, and apps without a secret (every self-registered one) older than 7 days that have no sign-ins left. It does not run while OAuth is off.
 - Discovery, registration and sign-in are public. They reveal no memories and no tools.
 
 ## Login codes
